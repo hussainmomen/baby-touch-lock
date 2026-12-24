@@ -2,6 +2,10 @@
   <img src="ic_launcher-playstore.png" width="128" height="128" alt="Baby Touch Lock Logo" />
 </p>
 
+> **This is a personal fork.** It is an invisible touch lock with volume-key unlock, built for a
+> small keypad phone. Read [UNLOCK.md](UNLOCK.md) for the unlock steps, the emergency gesture and the
+> full list of changes. APK: see the `apk-latest` release.
+
 <h1 align="center">Baby Touch Lock 🔒👶</h1>
 <p align="center"><strong>A Parent Survival Tool</strong></p>
 
