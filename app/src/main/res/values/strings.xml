@@ -22,6 +22,9 @@
     <string name="dialog_consent_agree">Accept &amp; Continue</string>
     <string name="dialog_consent_cancel">Cancel</string>
 
+    <!-- Section: Settings -->
+    <string name="section_settings_title">SETTINGS</string>
+
     <!-- Section: Unlock gesture -->
     <string name="section_unlock_gesture_title">UNLOCK</string>
     <string name="unlock_pattern_label">Volume key pattern</string>
