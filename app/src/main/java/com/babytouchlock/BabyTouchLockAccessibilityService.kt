@@ -22,10 +22,8 @@ package com.babytouchlock
 
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.Point
@@ -33,6 +31,7 @@ import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -42,30 +41,31 @@ import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
-import android.widget.Toast
-
 import androidx.core.content.ContextCompat
 
 /**
- * Core Accessibility Service providing touch and hardware key interception.
+ * Core Accessibility Service providing touch interception.
  *
- * Manages two overlay windows:
- * 1. Full-screen transparent barrier ([BabyTouchLockBackgroundView]) that blocks touches and system gestures.
- * 2. Floating unlock widget ([BabyTouchLockUnlockView]) that provides a vertical slide-to-unlock mechanism.
+ * The lock is a single full-screen, fully transparent, non-focusable barrier
+ * ([BabyTouchLockBackgroundView]) laid over the display. It swallows every touch, so
+ * taps and swipes do nothing, while the screen keeps showing exactly what the app
+ * underneath is showing: no hint, no handle, no dim, no toast.
+ *
+ * Hardware keys are never consumed. Volume presses are only observed, to recognise the
+ * unlock sequence and the emergency gesture, and they still reach the system so the
+ * volume works normally. Every other key (numeric keypad, D-pad, OK, call and end keys)
+ * is passed through untouched and reaches the app underneath, so the phone stays
+ * fully usable with the keypad while the touchscreen is dead.
  */
 class BabyTouchLockAccessibilityService : AccessibilityService() {
 
     private var windowManager: WindowManager? = null
 
-    // Window 1: Full-screen background barrier (blocks touch and edge navigation gestures)
+    // Single window: the invisible full-screen touch barrier.
     private var backgroundView: BabyTouchLockBackgroundView? = null
     private var backgroundViewLayoutParams: WindowManager.LayoutParams? = null
 
-    // Window 2: Floating unlock widget with vertical slider (FLAG_NOT_FOCUSABLE)
-    private var unlockView: BabyTouchLockUnlockView? = null
-    private var unlockViewLayoutParams: WindowManager.LayoutParams? = null
-
-    // Window 3: PIN pad shown after the slider is completed (only when PIN protection is enabled).
+    // PIN pad, shown only after the unlock sequence is completed and a PIN is set.
     // The same instance is reused for the whole lock session so failed-attempt lockout persists.
     private var pinPadView: PinPadView? = null
     private var pinPadAttached = false
@@ -74,31 +74,22 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
 
     private var pendingLockRunnable: Runnable? = null
 
+    private val gestureDetector = VolumeGestureDetector()
+
+    private var vibrator: Vibrator? = null
+
     val isPendingLockActive: Boolean
         get() = pendingLockRunnable != null
-
-    /**
-     * BroadcastReceiver listening for screen-off events to immediately wake the display if enabled.
-     */
-    private val screenStateReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_SCREEN_OFF && isLocked) {
-                if (PreferencesManager.isAutoWakePowerEnabled(this@BabyTouchLockAccessibilityService)) {
-                    // Screen turned off: trigger immediate wake-up via WakeUpActivity
-                    wakeScreenUp()
-                }
-            }
-        }
-    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-
-        val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
-        ContextCompat.registerReceiver(this, screenStateReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-
+        vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else {
+            ContextCompat.getSystemService(this, Vibrator::class.java)
+        }
         BabyTouchLockTileService.updateTile(this, isLocked)
     }
 
@@ -106,7 +97,7 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
         pendingLockRunnable?.let { handler.removeCallbacks(it) }
         pendingLockRunnable = null
         if (isLocked) {
-            unlock()
+            hideLockWindows()
         }
         BabyTouchLockTileService.updateTile(this, false)
         instance = null
@@ -125,18 +116,15 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
         pendingLockRunnable?.let { handler.removeCallbacks(it) }
         pendingLockRunnable = null
         if (isLocked) {
-            unlock()
+            hideLockWindows()
         }
         BabyTouchLockTileService.updateTile(this, false)
-        try {
-            unregisterReceiver(screenStateReceiver)
-        } catch (_: Exception) {}
         instance = null
         super.onDestroy()
     }
 
     /**
-     * Activates the touch lock overlay windows, optionally after a specified delay.
+     * Activates the invisible touch barrier, optionally after a specified delay.
      *
      * @param delayMs Delay in milliseconds before showing the lock windows.
      *                Useful when triggered from Quick Settings to allow the notification shade
@@ -163,7 +151,7 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Deactivates the touch lock overlay windows and provides haptic feedback.
+     * Deactivates the touch barrier. Silent: no toast, no sound.
      */
     fun unlock() {
         pendingLockRunnable?.let { handler.removeCallbacks(it) }
@@ -208,6 +196,9 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
     private fun showLockWindows() {
         if (isLocked) return
         isLocked = true
+        gestureDetector.pattern = PreferencesManager.getUnlockPattern(this)
+        gestureDetector.windowMs = PreferencesManager.getUnlockWindowMs(this)
+        gestureDetector.reset()
         BabyTouchLockTileService.updateTile(this, true)
 
         val wm = windowManager ?: (getSystemService(WINDOW_SERVICE) as WindowManager).also { windowManager = it }
@@ -219,20 +210,19 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
         handler.postDelayed({ collapseSystemUI() }, shortDelay)
         handler.postDelayed({ collapseSystemUI() }, longDelay)
 
-        // Calculate exact display bounds
         val displaySize = getRealDisplaySize(wm)
 
-        // ==========================================
-        // Window 1: Full-screen background barrier
-        // ==========================================
+        // Full-screen barrier: transparent, non-focusable, and with no dimming.
+        // FLAG_NOT_FOCUSABLE keeps the window out of the input focus path, so hardware
+        // keys keep going to the app underneath and only touches are swallowed here.
         backgroundViewLayoutParams = WindowManager.LayoutParams(
             displaySize.x,
             displaySize.y,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    LEGACY_FLAG_FULLSCREEN or
-                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         )
 
@@ -240,45 +230,15 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
             collapseSystemUI()
         }
 
-        // ==========================================
-        // Window 2: Floating unlock slider widget
-        // ==========================================
-        val inflater = LayoutInflater.from(this)
-        unlockView = inflater.inflate(R.layout.view_baby_touch_lock_unlock, null) as BabyTouchLockUnlockView
-        unlockView?.setOnUnlockConfirmedListener {
-            if (PreferencesManager.isPinEnabled(this)) {
-                showPinPad()
-            } else {
-                unlock()
-            }
-        }
-        unlockView?.resetToInitialState()
-
-        unlockViewLayoutParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    LEGACY_FLAG_FULLSCREEN or
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.BOTTOM or Gravity.END
-            x = resources.getDimensionPixelSize(R.dimen.floating_unlock_margin_x)
-            y = resources.getDimensionPixelSize(R.dimen.floating_unlock_margin_y)
-        }
-
         try {
             wm.addView(backgroundView, backgroundViewLayoutParams)
-            wm.addView(unlockView, unlockViewLayoutParams)
             backgroundView?.requestApplyInsets()
         } catch (_: Exception) {}
     }
 
     /**
-     * Shows the PIN pad overlay (Window 3) on top of the lock windows. The floating slider
-     * is hidden while the PIN pad is visible and restored if the PIN entry is cancelled.
+     * Shows the PIN pad overlay on top of the barrier. Only reachable after the unlock
+     * sequence is completed, and only when PIN protection is enabled.
      */
     @SuppressLint("InflateParams")
     private fun showPinPad() {
@@ -310,20 +270,16 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
             pad.prepareForDisplay()
             wm.addView(pad, params)
             pinPadAttached = true
-            unlockView?.visibility = android.view.View.GONE
         } catch (_: Exception) {
             pad.stopTimers()
-            unlockView?.resetToInitialState()
         }
     }
 
     /**
-     * Removes the PIN pad overlay and restores the floating slider in its collapsed state.
+     * Removes the PIN pad overlay and returns to the silent locked state.
      */
     private fun hidePinPad() {
         removePinPadWindow()
-        unlockView?.visibility = android.view.View.VISIBLE
-        unlockView?.resetToInitialState()
     }
 
     private fun removePinPadWindow() {
@@ -340,31 +296,39 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
     private fun hideLockWindows() {
         if (!isLocked) return
         isLocked = false
+        gestureDetector.reset()
         BabyTouchLockTileService.updateTile(this, false)
 
         removePinPadWindow()
         pinPadView = null
 
         val wm = windowManager
-        if (wm != null) {
-            if (unlockView != null) {
-                try {
-                    wm.removeView(unlockView)
-                } catch (_: Exception) {}
-                unlockView = null
-                unlockViewLayoutParams = null
-            }
-            if (backgroundView != null) {
-                try {
-                    wm.removeView(backgroundView)
-                } catch (_: Exception) {}
-                backgroundView = null
-                backgroundViewLayoutParams = null
-            }
+        if (wm != null && backgroundView != null) {
+            try {
+                wm.removeView(backgroundView)
+            } catch (_: Exception) {}
         }
+        backgroundView = null
+        backgroundViewLayoutParams = null
 
-        vibrateFeedback()
-        Toast.makeText(applicationContext, R.string.unlocked_toast, Toast.LENGTH_SHORT).show()
+        vibrateUnlockFeedback()
+    }
+
+    private fun onVolumePress(key: Char) {
+        when (gestureDetector.onPress(key, SystemClock.elapsedRealtime())) {
+            VolumeGestureDetector.Result.EMERGENCY -> {
+                // Emergency gesture: always unlocks, PIN included.
+                unlock()
+            }
+            VolumeGestureDetector.Result.PATTERN -> {
+                if (PreferencesManager.isPinEnabled(this)) {
+                    showPinPad()
+                } else {
+                    unlock()
+                }
+            }
+            VolumeGestureDetector.Result.NONE -> Unit
+        }
     }
 
     /**
@@ -399,95 +363,40 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
         if (isLocked) {
             try {
                 wm.updateViewLayout(bg, bgParams)
-                if (unlockView != null && unlockViewLayoutParams != null) {
-                    wm.updateViewLayout(unlockView, unlockViewLayoutParams)
-                }
                 bg.requestApplyInsets()
             } catch (_: Exception) {}
         }
     }
 
-    private fun wakeScreenUp() {
+    /**
+     * Short, silent confirmation that the lock is released. Nothing visible, no sound.
+     */
+    private fun vibrateUnlockFeedback() {
+        val v = vibrator ?: return
+        if (!v.hasVibrator()) return
+        val duration = resources.getInteger(R.integer.vibration_feedback_duration_ms).toLong()
         try {
-            val powerManager = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
-            val timeout = resources.getInteger(R.integer.screen_wake_lock_timeout_ms).toLong()
-            val tag = getString(R.string.wake_lock_service_tag)
-            @Suppress("DEPRECATION")
-            val wakeLock = powerManager?.newWakeLock(
-                android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
-                        android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP or
-                        android.os.PowerManager.ON_AFTER_RELEASE,
-                tag
-            )
-            wakeLock?.acquire(timeout)
-        } catch (_: Exception) {}
-
-        try {
-            val wakeIntent = Intent(this, WakeUpActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
-                        Intent.FLAG_ACTIVITY_NO_ANIMATION or
-                        Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
-            }
-            startActivity(wakeIntent)
+            v.vibrate(VibrationEffect.createOneShot(duration, VibrationEffect.DEFAULT_AMPLITUDE))
         } catch (_: Exception) {}
     }
 
-    private fun vibrateFeedback() {
-        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            getSystemService(VibratorManager::class.java)?.defaultVibrator
-        } else {
-            getSystemService(Vibrator::class.java)
-        }
-        if (vibrator != null && vibrator.hasVibrator()) {
-            val duration = resources.getInteger(R.integer.vibration_feedback_duration_ms).toLong()
-            vibrator.vibrate(VibrationEffect.createOneShot(duration, VibrationEffect.DEFAULT_AMPLITUDE))
-        }
-    }
-
+    /**
+     * Observes hardware keys while locked. Nothing is ever consumed:
+     * - volume keys keep working and also feed the unlock gesture detector;
+     * - every other key (keypad, D-pad, OK, call/end, power) is left completely alone,
+     *   so the app underneath receives it exactly as if no lock were present.
+     */
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        if (!isLocked) {
-            return super.onKeyEvent(event)
-        }
-
-        val blockVolume = PreferencesManager.isBlockVolumeEnabled(this)
-
-        when (event.keyCode) {
-            KeyEvent.KEYCODE_VOLUME_DOWN,
-            KeyEvent.KEYCODE_VOLUME_UP,
-            KeyEvent.KEYCODE_VOLUME_MUTE -> {
-                return if (blockVolume) true else super.onKeyEvent(event)
-            }
-
-            KeyEvent.KEYCODE_POWER -> {
-                if (PreferencesManager.isAutoWakePowerEnabled(this)) {
-                    wakeScreenUp()
-                    return true
-                }
-                return false
-            }
-
-            KeyEvent.KEYCODE_BACK,
-            KeyEvent.KEYCODE_HOME,
-            KeyEvent.KEYCODE_APP_SWITCH -> {
-                return true
+        if (isLocked && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP -> onVolumePress(VolumeGestureDetector.KEY_UP)
+                KeyEvent.KEYCODE_VOLUME_DOWN -> onVolumePress(VolumeGestureDetector.KEY_DOWN)
             }
         }
-
         return super.onKeyEvent(event)
     }
 
     companion object {
-        /**
-         * FLAG_FULLSCREEN is deprecated since API 30 in favor of WindowInsetsController.hide(statusBars()),
-         * but that API only works for windows that own system-bar control (focused app windows).
-         * These overlays are non-focusable accessibility windows, so the legacy flag is still the only
-         * way to request fullscreen layout for them, and it is still honored by the framework.
-         * It helps keep the status bar / notification shade from being pulled down while locked.
-         */
-        @Suppress("DEPRECATION")
-        private const val LEGACY_FLAG_FULLSCREEN = WindowManager.LayoutParams.FLAG_FULLSCREEN
-
         var instance: BabyTouchLockAccessibilityService? = null
         var isLocked = false
     }

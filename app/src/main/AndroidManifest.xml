@@ -3,7 +3,6 @@
 
     <!-- Permissions granted at installation time -->
     <uses-permission android:name="android.permission.VIBRATE" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
 
     <application
@@ -26,19 +25,6 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
             </intent-filter>
         </activity>
-
-        <!-- Transparent Activity to Wake Up Screen on Power Key Press -->
-        <activity
-            android:name=".WakeUpActivity"
-            android:exported="false"
-            android:taskAffinity=""
-            android:launchMode="singleInstance"
-            android:showWhenLocked="true"
-            android:turnScreenOn="true"
-            android:excludeFromRecents="true"
-            android:autoRemoveFromRecents="true"
-            android:noHistory="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- Transparent Activity to Collapse Quick Settings Panel on Android <= 11 -->
         <activity

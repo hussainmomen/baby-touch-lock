@@ -31,13 +31,13 @@ import java.security.SecureRandom
  */
 object PreferencesManager {
     private const val PREFS_NAME = "baby_touch_lock_prefs"
-    const val PREF_BLOCK_VOLUME = "pref_block_volume"
-    const val PREF_AUTO_WAKE_POWER = "pref_auto_wake_power"
     const val PREF_TILE_ADDED = "pref_tile_added"
     const val PREF_PIN_ENABLED = "pref_pin_enabled"
     private const val PREF_PIN_HASH = "pref_pin_hash"
     private const val PREF_PIN_SALT = "pref_pin_salt"
     private const val PREF_PIN_LENGTH = "pref_pin_length"
+    private const val PREF_UNLOCK_PATTERN = "pref_unlock_pattern"
+    private const val PREF_UNLOCK_WINDOW_MS = "pref_unlock_window_ms"
 
     const val PIN_MIN_LENGTH = 3
     const val PIN_MAX_LENGTH = 8
@@ -47,37 +47,55 @@ object PreferencesManager {
     }
 
     /**
-     * Checks if hardware volume key suppression is enabled.
-     * Default: true (enabled).
+     * Volume-key sequence that unlocks the screen, as a string of 'U' and 'D'.
+     * Default: Volume Up, Volume Down, Volume Up, Volume Down.
      */
-    fun isBlockVolumeEnabled(context: Context): Boolean {
-        return getPrefs(context).getBoolean(PREF_BLOCK_VOLUME, true)
+    fun getUnlockPattern(context: Context): String {
+        val stored = getPrefs(context).getString(PREF_UNLOCK_PATTERN, null)
+        if (stored == null || !isValidPattern(stored)) {
+            return VolumeGestureDetector.DEFAULT_PATTERN
+        }
+        return stored
     }
 
     /**
-     * Sets whether hardware volume keys should be suppressed while locked.
+     * Stores a new unlock sequence. Invalid input is ignored.
      */
-    fun setBlockVolumeEnabled(context: Context, enabled: Boolean) {
-        getPrefs(context).edit().putBoolean(PREF_BLOCK_VOLUME, enabled).apply()
+    fun setUnlockPattern(context: Context, pattern: String) {
+        if (!isValidPattern(pattern)) return
+        getPrefs(context).edit().putString(PREF_UNLOCK_PATTERN, pattern).apply()
     }
 
     /**
-     * Checks if automatic display wake-up on power button press is enabled.
-     * Default: false (disabled).
+     * Time window, in milliseconds, allowed for the whole unlock sequence.
      */
-    fun isAutoWakePowerEnabled(context: Context): Boolean {
-        return getPrefs(context).getBoolean(PREF_AUTO_WAKE_POWER, false)
+    fun getUnlockWindowMs(context: Context): Long {
+        val stored = getPrefs(context).getLong(PREF_UNLOCK_WINDOW_MS, -1L)
+        if (stored < VolumeGestureDetector.MIN_WINDOW_MS || stored > VolumeGestureDetector.MAX_WINDOW_MS) {
+            return VolumeGestureDetector.DEFAULT_WINDOW_MS
+        }
+        return stored
+    }
+
+    fun setUnlockWindowMs(context: Context, windowMs: Long) {
+        val clamped = windowMs.coerceIn(
+            VolumeGestureDetector.MIN_WINDOW_MS,
+            VolumeGestureDetector.MAX_WINDOW_MS
+        )
+        getPrefs(context).edit().putLong(PREF_UNLOCK_WINDOW_MS, clamped).apply()
+    }
+
+    fun isValidPattern(pattern: String): Boolean {
+        if (pattern.length < VolumeGestureDetector.MIN_PATTERN_LENGTH ||
+            pattern.length > VolumeGestureDetector.MAX_PATTERN_LENGTH
+        ) {
+            return false
+        }
+        return pattern.all { it == VolumeGestureDetector.KEY_UP || it == VolumeGestureDetector.KEY_DOWN }
     }
 
     /**
-     * Sets whether the display should automatically wake up when the power button is pressed.
-     */
-    fun setAutoWakePowerEnabled(context: Context, enabled: Boolean) {
-        getPrefs(context).edit().putBoolean(PREF_AUTO_WAKE_POWER, enabled).apply()
-    }
-
-    /**
-     * Checks if a PIN code is required after the unlock slider is completed.
+     * Checks if a PIN code is required after the unlock sequence is completed.
      * Default: false (disabled).
      */
     fun isPinEnabled(context: Context): Boolean {
@@ -152,4 +170,3 @@ object PreferencesManager {
         getPrefs(context).edit().putBoolean(PREF_TILE_ADDED, added).apply()
     }
 }
-

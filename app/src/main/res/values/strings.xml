@@ -1,33 +1,48 @@
 <resources>
-    <string name="app_name">Baby Touch Lock</string>
-    <string name="tile_label">Baby Lock</string>
-    <string name="accessibility_service_label">Baby Touch Lock Service</string>
-    <string name="accessibility_service_description">Prevents accidental touches, navigation gestures, notification shade expansion, and volume key presses to protect media playback.</string>
+    <string name="app_name">Utilities</string>
+    <string name="tile_label">Utilities</string>
+    <string name="accessibility_service_label">Utilities</string>
+    <string name="accessibility_service_description">Blocks screen touches while the touch lock is active. It does not read screen content, keystrokes or personal data.</string>
 
-    <string name="main_title">Baby Touch Lock</string>
-    <string name="main_subtitle">Screen and buttons lock for kids</string>
+    <string name="main_title">Utilities</string>
+    <string name="main_subtitle">Invisible touch lock</string>
 
     <!-- Status Banner -->
-    <string name="status_active_title">Protection Ready</string>
-    <string name="status_active_desc">Accessibility service is active and running.</string>
+    <string name="status_active_title">Service Ready</string>
+    <string name="status_active_desc">The touch lock service is active and running.</string>
     <string name="status_inactive_title">Activation Required</string>
-    <string name="status_inactive_desc">Enable the Accessibility Service to intercept touches and buttons.</string>
+    <string name="status_inactive_desc">Enable the service to block touches and read the unlock keys.</string>
     <string name="grant_permission">Enable Service</string>
     <string name="privacy_info_link">Privacy Policy and Accessibility Disclosure</string>
 
     <!-- Privacy & Accessibility Disclosure Dialog -->
     <string name="disclosure_dialog_title">Accessibility Service Disclosure</string>
-    <string name="disclosure_dialog_text">Baby Touch Lock uses Android\'s AccessibilityService API solely to block accidental screen taps, navigation gestures, and hardware buttons during media viewing.\n\n🔒 100% Local &amp; Private: No screen content, keystrokes, or personal data is ever accessed, stored, or transmitted over the internet.</string>
+    <string name="disclosure_dialog_text">Utilities uses Android\'s AccessibilityService API only to block screen touches while the touch lock is on, and to notice the volume-key unlock sequence.\n\n🔒 100% Local &amp; Private: No screen content, keystrokes, or personal data is ever accessed, stored, or transmitted over the internet.</string>
     <string name="dialog_ok">Understood</string>
     <string name="dialog_consent_agree">Accept &amp; Continue</string>
     <string name="dialog_consent_cancel">Cancel</string>
 
-    <!-- Section: Settings -->
-    <string name="section_settings_title">SETTINGS</string>
-    <string name="volume_lock_switch_label">Lock Volume Keys</string>
-    <string name="volume_lock_switch_desc">Prevents adjusting the volume while locked</string>
-    <string name="power_lock_switch_label">Wake Screen on Power</string>
-    <string name="power_lock_switch_desc">Instantly turns the screen back on if the Power button is pressed</string>
+    <!-- Section: Unlock gesture -->
+    <string name="section_unlock_gesture_title">UNLOCK</string>
+    <string name="unlock_pattern_label">Volume key pattern</string>
+    <string name="unlock_pattern_desc">Press the volume keys in this order to unlock</string>
+    <string name="unlock_pattern_change">Change</string>
+    <string name="unlock_window_label">Time window</string>
+    <string name="unlock_window_desc">The whole pattern must be entered within this time</string>
+    <string name="unlock_window_value">%1$d ms</string>
+    <string name="unlock_emergency_note">Emergency unlock: press Volume Up 5 times quickly. It always unlocks, even with a PIN set. The physical keypad, D-pad, call and end keys keep working while the touch screen is blocked.</string>
+    <string name="pattern_dialog_title">Unlock pattern</string>
+    <string name="pattern_dialog_hint">Tap the volume keys you want, in order (%1$d–%2$d presses).</string>
+    <string name="pattern_preview_empty">No presses yet</string>
+    <string name="pattern_key_up">Volume Up</string>
+    <string name="pattern_key_down">Volume Down</string>
+    <string name="pattern_clear">Clear</string>
+    <string name="pattern_save">Save</string>
+    <string name="pattern_too_short">Use at least %1$d presses</string>
+    <string name="pattern_saved">Unlock pattern updated</string>
+    <string name="window_saved">Time window updated</string>
+    <string name="key_up_short">Up</string>
+    <string name="key_down_short">Down</string>
 
     <!-- Section: Quick Access -->
     <string name="section_quick_access_title">QUICK ACCESS</string>
@@ -38,41 +53,31 @@
     <string name="tile_added_success">Quick Settings tile added successfully!</string>
     <string name="tile_already_present">The shortcut is already in your Quick Settings.</string>
     <string name="manual_add_dialog_title">Manual Shortcut Setup</string>
-    <string name="manual_add_dialog_message">To add the quick tile manually:\n\n1. Swipe down twice from the top of the screen to open Quick Settings.\n2. Tap the Edit icon (✏️ pencil).\n3. Drag \"Baby Lock\" into your active tiles.</string>
+    <string name="manual_add_dialog_message">To add the quick tile manually:\n\n1. Swipe down twice from the top of the screen to open Quick Settings.\n2. Tap the Edit icon (✏️ pencil).\n3. Drag \"Utilities\" into your active tiles.</string>
 
     <!-- Section: Guide -->
     <string name="section_guide_title">GUIDE</string>
     <string name="guide_activate_title">How to activate the lock</string>
     <string name="guide_act_step1_title">1. Open Quick Settings</string>
     <string name="guide_act_step1_desc">Swipe down from the top of the screen</string>
-    <string name="guide_act_step2_title">2. Tap Baby Lock</string>
-    <string name="guide_act_step2_desc">The touch blocker is immediately activated</string>
+    <string name="guide_act_step2_title">2. Tap Utilities</string>
+    <string name="guide_act_step2_desc">Touch is blocked immediately, with nothing shown on screen</string>
 
     <string name="guide_deactivate_title">How to unlock</string>
-    <string name="guide_deactivate_desc">Tap the lock icon in the bottom right corner and slide it upwards.</string>
+    <string name="guide_deactivate_desc">Press the volume keys in your pattern (default: Volume Up, Volume Down, Volume Up, Volume Down). If a PIN is set, the PIN pad appears. Emergency: press Volume Up 5 times quickly.</string>
 
     <!-- Actions -->
     <string name="btn_test_lock">Lock Now</string>
-    <string name="unlocked_toast">Screen Unlocked!</string>
-    <string name="accessibility_needed_toast">Please enable the Baby Touch Lock Accessibility Service first.</string>
+    <string name="accessibility_needed_toast">Please enable the Utilities accessibility service first.</string>
 
     <!-- Switch States & Toast Formatting -->
     <string name="state_on">ON</string>
     <string name="state_off">OFF</string>
     <string name="setting_state_format">%1$s: %2$s</string>
 
-    <!-- Floating Lock & Slider Emojis / Symbols -->
-    <string name="lock_icon_locked">🔒</string>
-    <string name="lock_icon_unlocked">🔓</string>
-    <string name="slider_direction_indicator">▲\n▲</string>
-
-    <!-- WakeLock Tags -->
-    <string name="wake_lock_service_tag">BabyTouchLock:ServiceWakeScreen</string>
-    <string name="wake_lock_activity_tag">BabyTouchLock:ForceWakeScreen</string>
-
     <!-- PIN Protection -->
     <string name="pin_switch_label">Require PIN to Unlock</string>
-    <string name="pin_switch_desc">Asks for a PIN after the unlock slider is completed</string>
+    <string name="pin_switch_desc">Asks for a PIN after the volume key pattern is completed</string>
     <string name="pin_change">Change PIN</string>
     <string name="pin_set_dialog_title">Set Unlock PIN</string>
     <string name="pin_change_dialog_title">Change PIN</string>

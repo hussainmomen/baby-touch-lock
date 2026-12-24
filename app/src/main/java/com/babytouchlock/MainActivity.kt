@@ -25,8 +25,13 @@ import android.content.res.ColorStateList
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
+import android.widget.Button
 import android.widget.CompoundButton
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -37,7 +42,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
  * Main Activity providing the configuration dashboard, accessibility permission setup,
- * Quick Settings tile shortcut helper, and lock testing.
+ * Quick Settings tile shortcut helper, unlock gesture settings, and lock testing.
  */
 class MainActivity : AppCompatActivity() {
 
@@ -48,8 +53,7 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        setupVolumeSwitch()
-        setupPowerWakeSwitch()
+        setupGestureSettings()
         setupPinSwitch()
         setupButtons()
         checkPermissionsUI()
@@ -58,31 +62,162 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         checkPermissionsUI()
+        updateGestureUI()
     }
 
-    private fun setupVolumeSwitch() {
-        val isBlockVolumeEnabled = PreferencesManager.isBlockVolumeEnabled(this)
-        binding.switchBlockVolume.isChecked = isBlockVolumeEnabled
+    // ---------------------------------------------------------------- unlock gesture
 
-        binding.switchBlockVolume.setOnCheckedChangeListener { _, isChecked ->
-            PreferencesManager.setBlockVolumeEnabled(this, isChecked)
-            val state = getString(if (isChecked) R.string.state_on else R.string.state_off)
-            val msg = getString(R.string.setting_state_format, getString(R.string.volume_lock_switch_label), state)
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    private fun setupGestureSettings() {
+        updateGestureUI()
+
+        binding.btnEditPattern.setOnClickListener {
+            showPatternDialog()
+        }
+
+        binding.btnWindowMinus.setOnClickListener {
+            changeWindow(-WINDOW_STEP_MS)
+        }
+
+        binding.btnWindowPlus.setOnClickListener {
+            changeWindow(WINDOW_STEP_MS)
         }
     }
 
-    private fun setupPowerWakeSwitch() {
-        val isAutoWakeEnabled = PreferencesManager.isAutoWakePowerEnabled(this)
-        binding.switchAutoWakePower.isChecked = isAutoWakeEnabled
+    private fun updateGestureUI() {
+        binding.tvUnlockPattern.text = describePattern(PreferencesManager.getUnlockPattern(this))
+        binding.tvUnlockWindow.text =
+            getString(R.string.unlock_window_value, PreferencesManager.getUnlockWindowMs(this).toInt())
 
-        binding.switchAutoWakePower.setOnCheckedChangeListener { _, isChecked ->
-            PreferencesManager.setAutoWakePowerEnabled(this, isChecked)
-            val state = getString(if (isChecked) R.string.state_on else R.string.state_off)
-            val msg = getString(R.string.setting_state_format, getString(R.string.power_lock_switch_label), state)
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        val windowMs = PreferencesManager.getUnlockWindowMs(this)
+        binding.btnWindowMinus.isEnabled = windowMs > VolumeGestureDetector.MIN_WINDOW_MS
+        binding.btnWindowPlus.isEnabled = windowMs < VolumeGestureDetector.MAX_WINDOW_MS
+    }
+
+    private fun describePattern(pattern: String): String {
+        return pattern.map {
+            getString(if (it == VolumeGestureDetector.KEY_UP) R.string.key_up_short else R.string.key_down_short)
+        }.joinToString(", ")
+    }
+
+    private fun changeWindow(deltaMs: Long) {
+        val updated = (PreferencesManager.getUnlockWindowMs(this) + deltaMs).coerceIn(
+            VolumeGestureDetector.MIN_WINDOW_MS,
+            VolumeGestureDetector.MAX_WINDOW_MS
+        )
+        PreferencesManager.setUnlockWindowMs(this, updated)
+        updateGestureUI()
+    }
+
+    /**
+     * Lets the user record a new volume-key sequence: every tap on "Volume Up" or
+     * "Volume Down" appends one press to the sequence shown above the buttons.
+     */
+    private fun showPatternDialog() {
+        val sequence = StringBuilder(PreferencesManager.getUnlockPattern(this))
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(4))
+        }
+
+        val hint = TextView(this).apply {
+            text = getString(
+                R.string.pattern_dialog_hint,
+                VolumeGestureDetector.MIN_PATTERN_LENGTH,
+                VolumeGestureDetector.MAX_PATTERN_LENGTH
+            )
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
+        }
+
+        val preview = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+            setPadding(0, dp(12), 0, dp(12))
+        }
+
+        val keysRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+
+        val btnUp = Button(this).apply {
+            text = getString(R.string.pattern_key_up)
+            setOnClickListener {
+                appendPress(sequence, VolumeGestureDetector.KEY_UP)
+                renderPreview(preview, sequence)
+            }
+        }
+        val btnDown = Button(this).apply {
+            text = getString(R.string.pattern_key_down)
+            setOnClickListener {
+                appendPress(sequence, VolumeGestureDetector.KEY_DOWN)
+                renderPreview(preview, sequence)
+            }
+        }
+        val btnClear = Button(this).apply {
+            text = getString(R.string.pattern_clear)
+            setOnClickListener {
+                sequence.setLength(0)
+                renderPreview(preview, sequence)
+            }
+        }
+
+        keysRow.addView(btnUp, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        keysRow.addView(btnDown, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        keysRow.addView(btnClear, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        container.addView(hint)
+        container.addView(preview)
+        container.addView(keysRow)
+        renderPreview(preview, sequence)
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.pattern_dialog_title)
+            .setView(container)
+            .setPositiveButton(R.string.pattern_save, null)
+            .setNegativeButton(R.string.dialog_consent_cancel, null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (sequence.length < VolumeGestureDetector.MIN_PATTERN_LENGTH) {
+                    Toast.makeText(
+                        this,
+                        getString(R.string.pattern_too_short, VolumeGestureDetector.MIN_PATTERN_LENGTH),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@setOnClickListener
+                }
+                PreferencesManager.setUnlockPattern(this, sequence.toString())
+                updateGestureUI()
+                Toast.makeText(this, R.string.pattern_saved, Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun appendPress(sequence: StringBuilder, key: Char) {
+        if (sequence.length >= VolumeGestureDetector.MAX_PATTERN_LENGTH) return
+        sequence.append(key)
+    }
+
+    private fun renderPreview(preview: TextView, sequence: StringBuilder) {
+        preview.text = if (sequence.isEmpty()) {
+            getString(R.string.pattern_preview_empty)
+        } else {
+            describePattern(sequence.toString())
         }
     }
+
+    private fun dp(value: Int): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP,
+        value.toFloat(),
+        resources.displayMetrics
+    ).toInt()
+
+    // ---------------------------------------------------------------------- PIN
 
     private val pinSwitchListener = CompoundButton.OnCheckedChangeListener { _, isChecked ->
         // Revert the visual state until the dialog flow confirms the change
@@ -203,6 +338,8 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
         dialogBinding.etPin.requestFocus()
     }
+
+    // -------------------------------------------------------------------- actions
 
     private fun setupButtons() {
         // Prominent Disclosure before navigating to system accessibility settings
@@ -350,5 +487,8 @@ class MainActivity : AppCompatActivity() {
             binding.btnAddQsTile.alpha = 1.0f
         }
     }
-}
 
+    companion object {
+        private const val WINDOW_STEP_MS = 500L
+    }
+}
