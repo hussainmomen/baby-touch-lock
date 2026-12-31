@@ -85,7 +85,8 @@ class LockKeepAliveService : Service() {
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setPriority(Notification.PRIORITY_MIN)
-            .setSilent(true)
+            .setSound(null)
+            .setVibrate(null)
             .build()
     }
 
