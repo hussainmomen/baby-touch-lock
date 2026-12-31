@@ -47,6 +47,11 @@
     <string name="key_up_short">Up</string>
     <string name="key_down_short">Down</string>
 
+    <!-- Keep-alive notification -->
+    <string name="keepalive_channel_name">Running</string>
+    <string name="keepalive_title">Utilities</string>
+    <string name="keepalive_text">Running</string>
+
     <!-- Section: Background -->
     <string name="section_background_title">BACKGROUND</string>
     <string name="battery_opt_title">Keep the lock running</string>

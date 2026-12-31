@@ -39,6 +39,7 @@ class BabyTouchLockBootReceiver : BroadcastReceiver() {
 
         // Re-assert the saved state first, so nothing that runs later can see it half cleared.
         PreferencesManager.setLocked(context, true)
+        LockKeepAliveService.start(context)
         startRetryChain(context)
         RelockJobService.schedule(context)
         tick(context)

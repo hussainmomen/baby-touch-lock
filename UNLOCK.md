@@ -61,6 +61,20 @@ What 1.3.1 does instead, to make the gap after the unlock as short as possible:
   re-checks every 15 minutes for as long as the lock is saved.
 - A refused overlay attach is retried instead of leaving the app thinking it is locked.
 
+## The one visible thing
+
+1.4.0 adds a foreground service, because it is the only way an app can keep running in the
+background without being stopped minutes after the screen goes off. Android requires it to show a
+notification, so there is now exactly one line in the notification shade:
+
+- channel "Running", importance MIN (collapsed at the bottom of the shade), no sound, no vibration,
+  no badge, and hidden from the lockscreen
+- title "Utilities", text "Running"
+- ongoing: it cannot be swiped away, and swiping the app out of recents does not stop it
+
+Nothing is drawn over the screen: no overlay, no hint, no dim, no toast. The lock itself is still
+the same invisible accessibility barrier.
+
 ## If you get stuck
 
 In order, cheapest first:

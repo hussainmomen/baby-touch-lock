@@ -60,8 +60,9 @@ class MainActivity : AppCompatActivity() {
         setupButtons()
         setupBackgroundSettings()
         checkPermissionsUI()
-        // Watchdog: survives reboots and OEM task killers, invisible, no notification.
+        // Watchdog plus the quiet foreground service: both survive reboots and task killers.
         RelockJobService.schedule(this)
+        LockKeepAliveService.start(this)
     }
 
     override fun onResume() {

@@ -24,6 +24,7 @@ class RelockJobService : JobService() {
     override fun onStartJob(params: JobParameters?): Boolean {
         if (PreferencesManager.isLocked(this)) {
             PreferencesManager.setLocked(this, true)
+            LockKeepAliveService.start(this)
             BabyTouchLockAccessibilityService.instance?.reapplyPersistedLock()
         }
         jobFinished(params, false)
