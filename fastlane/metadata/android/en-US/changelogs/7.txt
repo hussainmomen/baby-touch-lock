@@ -1,0 +1,1 @@
+The lock now comes back on its own right after the phone is unlocked, without opening the app. The boot path retries for the first minutes, a background watchdog re-checks it, and the service asks the system to keep it bound. Still invisible: no notification, no hint, no dim.

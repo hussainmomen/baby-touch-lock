@@ -164,7 +164,19 @@ object PreferencesManager {
      * unlocking through the pattern, the emergency gesture or the PIN clears it.
      */
     fun isLocked(context: Context): Boolean {
-        return getPrefs(context).getBoolean(PREF_LOCKED, false)
+        // Device-encrypted copy first: it is readable during Direct Boot, before the user has
+        // unlocked the phone, which is exactly when the boot path needs to know.
+        try {
+            val de = devicePrefs(context)
+            if (de.contains(PREF_LOCKED)) return de.getBoolean(PREF_LOCKED, false)
+        } catch (_: Exception) {
+        }
+        // Fall back to the credential-encrypted copy (state written by 1.3.0 and earlier).
+        return try {
+            getPrefs(context).getBoolean(PREF_LOCKED, false)
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /**
@@ -172,7 +184,20 @@ object PreferencesManager {
      * process can be killed, and a reboot is exactly the case this state exists for.
      */
     fun setLocked(context: Context, locked: Boolean) {
-        getPrefs(context).edit().putBoolean(PREF_LOCKED, locked).commit()
+        try {
+            devicePrefs(context).edit().putBoolean(PREF_LOCKED, locked).commit()
+        } catch (_: Exception) {
+        }
+        try {
+            getPrefs(context).edit().putBoolean(PREF_LOCKED, locked).commit()
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Device-encrypted store: available during Direct Boot, before the first unlock. */
+    private fun devicePrefs(context: Context): SharedPreferences {
+        return context.createDeviceProtectedStorageContext()
+            .getSharedPreferences(PREFS_NAME + "_de", Context.MODE_PRIVATE)
     }
 
     /**

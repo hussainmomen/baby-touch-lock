@@ -3,63 +3,100 @@
  * Copyright (C) 2026 Davide Micieli
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
 package com.babytouchlock
 
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.SystemClock
 
 /**
- * Brings the touch lock back after the phone reboots, and after the app is updated in place.
+ * Brings the touch lock back after a reboot, after an in-place update, and after any moment the
+ * lock is lost.
  *
- * The overlay can only be drawn by the accessibility service, and only the system can bind
- * that service, so this receiver never tries to start it. What it does is keep the saved
- * state authoritative (a reboot can never leave it half cleared) and re-apply the lock
- * immediately when the service is already connected in this process. When the service is not
- * connected yet, the system binds it during boot and its own onServiceConnected reads the
- * saved state and puts the lock back on.
+ * Nothing an app draws can appear before the user unlocks the device, and the system does not
+ * bind an accessibility service until then either, so the job here is to be ready and to keep
+ * trying: a chain of alarms runs for the first minutes after boot and re-applies the saved lock
+ * the moment the accessibility service is connected. The receiver is direct-boot aware so the
+ * chain starts at LOCKED_BOOT_COMPLETED, before the device is unlocked at all.
  */
 class BabyTouchLockBootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
+
+        if (action == ACTION_TICK) {
+            tick(context)
+            return
+        }
         if (action !in BOOT_ACTIONS) return
         if (!PreferencesManager.isLocked(context)) return
 
-        // Re-write the saved state so it is on disk before anything else can run.
+        // Re-assert the saved state first, so nothing that runs later can see it half cleared.
         PreferencesManager.setLocked(context, true)
+        startRetryChain(context)
+        RelockJobService.schedule(context)
+        tick(context)
+    }
 
-        // If the service is already up in this process, re-apply right now instead of waiting
-        // for the next reconnect. No-op when the service is not connected.
+    /** One attempt: re-assert the state, and re-apply it if the service is up. */
+    private fun tick(context: Context) {
+        if (!PreferencesManager.isLocked(context)) return
         BabyTouchLockAccessibilityService.instance?.reapplyPersistedLock()
     }
 
+    /**
+     * Chain of one-shot alarms over the first ~15 minutes after boot. Each fire wakes the process,
+     * which is also what lets the system hand the accessibility service back to us sooner.
+     */
+    private fun startRetryChain(context: Context) {
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
+        val start = SystemClock.elapsedRealtime()
+        RETRY_DELAYS_MS.forEachIndexed { index, delay ->
+            val pending = tickIntent(context, index)
+            val at = start + delay
+            try {
+                am.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pending)
+            } catch (_: Exception) {
+                try {
+                    am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pending)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun tickIntent(context: Context, index: Int): PendingIntent {
+        val intent = Intent(context, BabyTouchLockBootReceiver::class.java).apply {
+            action = ACTION_TICK
+        }
+        var flags = PendingIntent.FLAG_UPDATE_CURRENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags = flags or PendingIntent.FLAG_IMMUTABLE
+        return PendingIntent.getBroadcast(context, 1000 + index, intent, flags)
+    }
+
     companion object {
-        /**
-         * Standard boot, the vendor quick-boot variants used by several OEM ROMs, and the
-         * in-place update broadcast so installing a new version does not drop the lock.
-         */
+        const val ACTION_TICK = "com.babytouchlock.action.RELOCK_TICK"
+
+        /** Boot, vendor quick boot, in-place update. */
         private val BOOT_ACTIONS = setOf(
+            Intent.ACTION_LOCKED_BOOT_COMPLETED,
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
             "android.intent.action.QUICKBOOT_POWERON",
             "com.htc.intent.action.QUICKBOOT_POWERON",
             "android.intent.action.HTC_QUICKBOOT_POWERON"
+        )
+
+        /** 2 s to 15 min: dense at first, then sparse, so a slow rebind is still caught. */
+        private val RETRY_DELAYS_MS = longArrayOf(
+            2_000L, 5_000L, 10_000L, 20_000L, 40_000L, 60_000L,
+            120_000L, 180_000L, 300_000L, 600_000L, 900_000L
         )
     }
 }

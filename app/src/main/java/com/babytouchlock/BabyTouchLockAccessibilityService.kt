@@ -74,6 +74,9 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
 
     private var pendingLockRunnable: Runnable? = null
 
+    // Bounded retries for attaching the barrier, used when the system refuses the overlay.
+    private var lockRetryCount = 0
+
     private val gestureDetector = VolumeGestureDetector()
 
     private var vibrator: Vibrator? = null
@@ -92,9 +95,11 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
         }
         BabyTouchLockTileService.updateTile(this, isLocked)
 
-        // The saved state is authoritative. After a reboot, a process restart or a service
-        // reconnect, put the lock straight back on if it was on when we went away.
-        handler.post { reapplyPersistedLock() }
+        // The system never binds an accessibility service before the user unlocks the device, so
+        // this is the earliest moment the barrier can exist. Apply at once, and once more shortly
+        // after, in case the window is not ready yet on a slow device.
+        reapplyPersistedLock()
+        handler.postDelayed({ reapplyPersistedLock() }, 1500L)
     }
 
     /**
@@ -105,8 +110,14 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
      * invisible, exactly like every other lock path.
      */
     fun reapplyPersistedLock() {
-        if (isLocked) return
         if (!PreferencesManager.isLocked(this)) return
+        if (isLocked && backgroundView != null) return
+        if (isLocked) {
+            // A previous attempt marked itself locked but no barrier is attached: the system
+            // refused the overlay, which happens while it is still starting up. Start clean.
+            isLocked = false
+            gestureDetector.reset()
+        }
         lock()
     }
 
@@ -252,7 +263,17 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
         try {
             wm.addView(backgroundView, backgroundViewLayoutParams)
             backgroundView?.requestApplyInsets()
-        } catch (_: Exception) {}
+            lockRetryCount = 0
+        } catch (_: Exception) {
+            // Refused: the saved state stays locked, and the attach is retried shortly. Never
+            // leave the app believing it is locked while nothing is on screen.
+            backgroundView = null
+            backgroundViewLayoutParams = null
+            isLocked = false
+            gestureDetector.reset()
+            BabyTouchLockTileService.updateTile(this, false)
+            scheduleLockRetry()
+        }
     }
 
     /**
@@ -337,10 +358,22 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
         backgroundView = null
         backgroundViewLayoutParams = null
 
+        lockRetryCount = 0
         if (persistUnlock) {
             PreferencesManager.setLocked(this, false)
             vibrateUnlockFeedback()
         }
+    }
+
+    /**
+     * Retries attaching the barrier shortly after a refused attach. The saved state is still
+     * locked, so this keeps going until the barrier is really on screen (bounded, so a device
+     * that can never show it does not spin).
+     */
+    private fun scheduleLockRetry() {
+        if (lockRetryCount >= MAX_LOCK_RETRIES) return
+        lockRetryCount++
+        handler.postDelayed({ reapplyPersistedLock() }, 1500L)
     }
 
     private fun onVolumePress(key: Char) {
@@ -428,5 +461,6 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
     companion object {
         var instance: BabyTouchLockAccessibilityService? = null
         var isLocked = false
+        private const val MAX_LOCK_RETRIES = 40
     }
 }

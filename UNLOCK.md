@@ -39,6 +39,28 @@ Battery optimisation exemption: the app asks for it with `REQUEST_IGNORE_BATTERY
 **Allow** button in the BACKGROUND section. Without it Doze and OEM task killers can stop the service
 while the screen is off. There is still no foreground-service notification anywhere in the app.
 
+## Before the first unlock
+
+Android does not let any normal app draw anything before the user unlocks the device: only
+direct-boot-aware components run at all, only device-encrypted storage is readable, the system does
+not bind accessibility services, and no app window can appear above the keyguard. So the lock cannot
+be drawn on the lockscreen, before the device PIN. That needs root or a system/device-owner app.
+The keyguard is itself a full touch barrier, so the phone is already touch-dead while it is showing.
+
+What 1.3.1 does instead, to make the gap after the unlock as short as possible:
+
+- The boot receiver is direct-boot aware, so the retry chain starts at `LOCKED_BOOT_COMPLETED`,
+  before the device is unlocked.
+- The saved state is mirrored into device-encrypted storage, so it is readable before unlock.
+- `ACTION_USER_UNLOCKED`, `ACTION_USER_PRESENT` and `ACTION_SCREEN_ON` are received at runtime and
+  re-apply the lock the moment the device is unlocked.
+- The accessibility service now requests window-state events, so the system keeps it bound instead
+  of dropping it, and re-binds it when the launcher window appears after the unlock. That is what
+  makes `onServiceConnected` fire early instead of on the next app launch.
+- A chain of alarms runs for the first 15 minutes after boot, and a persisted JobScheduler job
+  re-checks every 15 minutes for as long as the lock is saved.
+- A refused overlay attach is retried instead of leaving the app thinking it is locked.
+
 ## If you get stuck
 
 In order, cheapest first:
