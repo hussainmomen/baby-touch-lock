@@ -47,6 +47,17 @@
     <string name="key_up_short">Up</string>
     <string name="key_down_short">Down</string>
 
+    <!-- Section: Background -->
+    <string name="section_background_title">BACKGROUND</string>
+    <string name="battery_opt_title">Keep the lock running</string>
+    <string name="battery_opt_desc">Android may stop the lock while the screen is off. Allow Utilities to ignore battery optimisation so the lock keeps running and comes back after a restart.</string>
+    <string name="battery_opt_allow">Allow</string>
+    <string name="battery_opt_allowed">Allowed ✓</string>
+    <string name="battery_opt_allowed_desc">Battery optimisation is off for Utilities. The lock can keep running in the background.</string>
+    <string name="battery_opt_unavailable">Could not open the battery settings. Open them from Android Settings.</string>
+    <string name="saved_lock_clear">A saved lock is waiting for the service. Tap to clear it.</string>
+    <string name="saved_lock_cleared">Saved lock cleared</string>
+
     <!-- Section: Quick Access -->
     <string name="section_quick_access_title">QUICK ACCESS</string>
     <string name="tile_item_title">Quick Settings Tile</string>
@@ -68,6 +79,8 @@
 
     <string name="guide_deactivate_title">How to unlock</string>
     <string name="guide_deactivate_desc">Press the volume keys in your pattern (default: Volume Up, Volume Down, Volume Up, Volume Down). If a PIN is set, the PIN pad appears. Emergency: press Volume Up 5 times quickly.</string>
+    <string name="guide_reboot_title">After a restart</string>
+    <string name="guide_reboot_desc">The lock comes back on its own after a reboot or an update, and stays on until you unlock it with the volume keys.</string>
 
     <!-- Actions -->
     <string name="btn_test_lock">Lock Now</string>

@@ -91,13 +91,30 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
             ContextCompat.getSystemService(this, Vibrator::class.java)
         }
         BabyTouchLockTileService.updateTile(this, isLocked)
+
+        // The saved state is authoritative. After a reboot, a process restart or a service
+        // reconnect, put the lock straight back on if it was on when we went away.
+        handler.post { reapplyPersistedLock() }
+    }
+
+    /**
+     * Re-applies the saved lock state, when it says locked.
+     *
+     * Called when the accessibility service connects (including the reconnect the system does
+     * after a reboot or after it killed our process) and from the boot receiver. Silent and
+     * invisible, exactly like every other lock path.
+     */
+    fun reapplyPersistedLock() {
+        if (isLocked) return
+        if (!PreferencesManager.isLocked(this)) return
+        lock()
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
         pendingLockRunnable?.let { handler.removeCallbacks(it) }
         pendingLockRunnable = null
         if (isLocked) {
-            hideLockWindows()
+            hideLockWindows(persistUnlock = false)
         }
         BabyTouchLockTileService.updateTile(this, false)
         instance = null
@@ -116,7 +133,7 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
         pendingLockRunnable?.let { handler.removeCallbacks(it) }
         pendingLockRunnable = null
         if (isLocked) {
-            hideLockWindows()
+            hideLockWindows(persistUnlock = false)
         }
         BabyTouchLockTileService.updateTile(this, false)
         instance = null
@@ -158,9 +175,9 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
         pendingLockRunnable = null
 
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            hideLockWindows()
+            hideLockWindows(persistUnlock = true)
         } else {
-            handler.post { hideLockWindows() }
+            handler.post { hideLockWindows(persistUnlock = true) }
         }
     }
 
@@ -196,6 +213,8 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
     private fun showLockWindows() {
         if (isLocked) return
         isLocked = true
+        // The saved state outlives the process: it is what brings the lock back after a reboot.
+        PreferencesManager.setLocked(this, true)
         gestureDetector.pattern = PreferencesManager.getUnlockPattern(this)
         gestureDetector.windowMs = PreferencesManager.getUnlockWindowMs(this)
         gestureDetector.reset()
@@ -293,7 +312,14 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun hideLockWindows() {
+    /**
+     * Removes the lock windows.
+     *
+     * [persistUnlock] is true only when the user unlocked on purpose (pattern, emergency
+     * gesture or PIN): that is the only path that clears the saved state. When the system
+     * tears the service down we keep the saved state, so the lock comes back on its own.
+     */
+    private fun hideLockWindows(persistUnlock: Boolean) {
         if (!isLocked) return
         isLocked = false
         gestureDetector.reset()
@@ -311,7 +337,10 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
         backgroundView = null
         backgroundViewLayoutParams = null
 
-        vibrateUnlockFeedback()
+        if (persistUnlock) {
+            PreferencesManager.setLocked(this, false)
+            vibrateUnlockFeedback()
+        }
     }
 
     private fun onVolumePress(key: Char) {

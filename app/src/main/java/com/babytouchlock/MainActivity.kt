@@ -22,8 +22,10 @@ package com.babytouchlock
 
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
@@ -56,6 +58,7 @@ class MainActivity : AppCompatActivity() {
         setupGestureSettings()
         setupPinSwitch()
         setupButtons()
+        setupBackgroundSettings()
         checkPermissionsUI()
     }
 
@@ -63,6 +66,8 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         checkPermissionsUI()
         updateGestureUI()
+        updateBatteryUI()
+        updateSavedLockUI()
     }
 
     // ---------------------------------------------------------------- unlock gesture
@@ -339,6 +344,76 @@ class MainActivity : AppCompatActivity() {
         dialogBinding.etPin.requestFocus()
     }
 
+    // ----------------------------------------------------------------- background
+
+    /**
+     * Battery optimisation exemption.
+     *
+     * Doze and the OEM task killers are what actually stop an accessibility service in the
+     * background, and an exemption is the only lever an app has without showing a
+     * foreground-service notification. The prompt is a system dialog, so nothing is ever
+     * drawn over the locked screen.
+     */
+    private fun setupBackgroundSettings() {
+        updateBatteryUI()
+        binding.btnBatteryAllow.setOnClickListener {
+            if (isIgnoringBatteryOptimizations()) {
+                updateBatteryUI()
+                return@setOnClickListener
+            }
+            requestBatteryExemption()
+        }
+    }
+
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        val powerManager = getSystemService(PowerManager::class.java) ?: return false
+        return powerManager.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    private fun requestBatteryExemption() {
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName")
+                )
+            )
+            return
+        } catch (_: Exception) {
+            // Some ROMs refuse the direct request; fall back to the battery optimisation list.
+        }
+        try {
+            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        } catch (_: Exception) {
+            Toast.makeText(this, R.string.battery_opt_unavailable, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun updateBatteryUI() {
+        val exempt = isIgnoringBatteryOptimizations()
+        binding.tvBatteryDesc.setText(
+            if (exempt) R.string.battery_opt_allowed_desc else R.string.battery_opt_desc
+        )
+        binding.btnBatteryAllow.setText(
+            if (exempt) R.string.battery_opt_allowed else R.string.battery_opt_allow
+        )
+        binding.btnBatteryAllow.isEnabled = !exempt
+        binding.btnBatteryAllow.alpha = if (exempt) 0.6f else 1.0f
+    }
+
+    /**
+     * Escape hatch for the saved state.
+     *
+     * If a lock is saved but the service is not running, the phone is not actually locked
+     * (nothing is drawing the barrier), so the saved state can be cleared here without any
+     * gesture. Hidden whenever the service is active, because then the lock is real.
+     */
+    private fun updateSavedLockUI() {
+        val serviceInactive = BabyTouchLockAccessibilityService.instance == null
+        val show = serviceInactive && PreferencesManager.isLocked(this)
+        binding.tvClearSavedLock.visibility = if (show) View.VISIBLE else View.GONE
+    }
+
     // -------------------------------------------------------------------- actions
 
     private fun setupButtons() {
@@ -388,6 +463,12 @@ class MainActivity : AppCompatActivity() {
                 // Show step-by-step manual guide dialog for Android 12 and below
                 showManualAddGuideDialog()
             }
+        }
+
+        binding.tvClearSavedLock.setOnClickListener {
+            PreferencesManager.setLocked(this, false)
+            updateSavedLockUI()
+            Toast.makeText(this, R.string.saved_lock_cleared, Toast.LENGTH_SHORT).show()
         }
 
         binding.btnTestLock.setOnClickListener {

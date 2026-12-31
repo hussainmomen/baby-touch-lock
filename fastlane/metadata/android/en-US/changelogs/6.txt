@@ -1,0 +1,1 @@
+The lock now survives a restart. It comes back on its own after a reboot or an update and stays on until you unlock it. New BACKGROUND section asks for the battery optimisation exemption with one tap, so Android stops killing the lock while the screen is off. Still invisible: no notification, no hint, no dim.

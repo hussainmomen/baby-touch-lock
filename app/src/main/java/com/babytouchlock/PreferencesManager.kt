@@ -38,6 +38,7 @@ object PreferencesManager {
     private const val PREF_PIN_LENGTH = "pref_pin_length"
     private const val PREF_UNLOCK_PATTERN = "pref_unlock_pattern"
     private const val PREF_UNLOCK_WINDOW_MS = "pref_unlock_window_ms"
+    private const val PREF_LOCKED = "pref_locked"
 
     const val PIN_MIN_LENGTH = 3
     const val PIN_MAX_LENGTH = 8
@@ -154,6 +155,24 @@ object PreferencesManager {
         digest.update(Base64.decode(saltB64, Base64.NO_WRAP))
         val hash = digest.digest(pin.toByteArray(Charsets.UTF_8))
         return Base64.encodeToString(hash, Base64.NO_WRAP)
+    }
+
+    /**
+     * Whether the touch lock was on when the app last wrote its state.
+     *
+     * This is the state that survives process death and a reboot: locking writes it,
+     * unlocking through the pattern, the emergency gesture or the PIN clears it.
+     */
+    fun isLocked(context: Context): Boolean {
+        return getPrefs(context).getBoolean(PREF_LOCKED, false)
+    }
+
+    /**
+     * Stores the lock state. Committed synchronously: the value has to be on disk before the
+     * process can be killed, and a reboot is exactly the case this state exists for.
+     */
+    fun setLocked(context: Context, locked: Boolean) {
+        getPrefs(context).edit().putBoolean(PREF_LOCKED, locked).commit()
     }
 
     /**
